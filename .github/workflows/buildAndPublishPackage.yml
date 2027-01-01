@@ -51,6 +51,43 @@ jobs:
           fi
           echo "Found changeset(s):"; echo "$ADDED"
 
+  # Pull request: whitespace/charset formatting must match .editorconfig.
+  format-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify formatting
+        run: dotnet format whitespace --verify-no-changes src/Bielu.Microservices.Orchestrator.slnx
+
+  # Pull request and main: run the tests with coverage and fail when it drops below the floors in
+  # coverage-thresholds.json. The per-assembly table lands in the job summary.
+  coverage:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test with coverage
+        run: dotnet test src/Bielu.Microservices.Orchestrator.slnx --results-directory TestResults/coverage --blame-hang-timeout 5m
+      - name: Enforce coverage floors
+        run: node scripts/coverage.mjs TestResults/coverage --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: TestResults/coverage/**/coverage.cobertura.xml
+          if-no-files-found: ignore
+
   # Push to main: consume changesets into a "Version Packages" PR. While changesets are pending it
   # (re)opens that PR; once it is merged and the changesets are gone, hasChangesets becomes false and
   # the release jobs below take over.
@@ -79,8 +116,29 @@ jobs:
     with:
       generate-schema: false
       publish-npm: false
-    secrets:
-      NUGET_APIKEY: ${{ secrets.NUGET_APIKEY }}
+      # Build only; publishNuget below pushes from this repository (see there).
+      push-nuget: false
+
+  # Push whichever NuGet build ran in this workflow run (stable, beta or manual release; at most one
+  # does). nuget.org trusted publishing only accepts an OIDC token whose job_workflow_ref is a
+  # workflow in this repository, so the push must happen in a job declared here, not inside the
+  # template's reusable workflow. The nuget.org policy must name this file
+  # (buildAndPublishPackage.yml). NUGET_APIKEY is only a fallback if the token exchange fails.
+  publishNuget:
+    needs: [releaseStable, releaseBeta, release]
+    if: >-
+      always() && !cancelled()
+      && (needs.releaseStable.result == 'success' || needs.releaseBeta.result == 'success'
+          || needs.release.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: bielu/bielu.GithubActions.Templates/.github/actions/publish-nuget@main
+        with:
+          nuget-user: bielu
+          api-key: ${{ secrets.NUGET_APIKEY }}
 
   # Record-keeping: tag + GitHub Release for the shared NuGet version. Release notes are the
   # version's section of CHANGELOG.md (written by changesets in the Version Packages PR); versions
@@ -113,32 +171,91 @@ jobs:
           gh release create "v$VERSION" --title "v$VERSION" \
             --notes-file release-notes.md $PRERELEASE_FLAG
 
+  # Did this push change anything that ends up in a package? A docs, test, CI or changeset-only push
+  # while changesets are pending would otherwise publish a beta identical to the previous one. The
+  # beta below only runs when this says yes (manual dispatch always runs it).
+  codeChanged:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect shipped-code changes
+        id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Fail open: no usable base (manual dispatch, new branch, force push) counts as changed.
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] \
+              || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "No usable base commit; treating as changed."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Shipped code = anything under src/ (except the examples, tests and markdown) plus the
+          # shared build/package inputs. Docs, workflows and .changeset do not change a package.
+          CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" \
+            | { grep -E '^(src/|version\.props$|global\.json$|package(-lock)?\.json$)' || true; } \
+            | { grep -vE '^src/Bielu\.Microservices\.Orchestrator\.(Examples\.[^/]+|Tests)/|\.md$' || true; })
+          if [ -n "$CHANGED" ]; then
+            echo "Shipped-code changes:"; echo "$CHANGED"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No shipped-code changes in this push; skipping the beta release."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Decide what the in-flight beta should be numbered. The build template would otherwise stamp
+  # `-beta.<ticks>` onto the version version.props currently carries — which, right after a stable
+  # release, is the version that just shipped, so the beta would sort BELOW it and read as a
+  # downgrade. This derives the version from the pending changesets instead, so the first beta after
+  # 1.0.0 ships as 1.1.0-beta.<stamp> (or 1.0.1-beta.<stamp> for a patch bump).
+  betaVersions:
+    needs: [version, codeChanged]
+    if: >-
+      always() && !cancelled() && needs.codeChanged.result == 'success'
+      && (github.event_name == 'workflow_dispatch'
+          || (github.event_name == 'push' && needs.version.outputs.hasChangesets == 'true'
+              && needs.codeChanged.outputs.changed == 'true'))
+    uses: bielu/bielu.GithubActions.Templates/.github/workflows/nextVersion.yml@main
+    with:
+      # The root package.json is the changeset package that carries the shared NuGet version.
+      nuget-package: bielu-microservices-orchestrator
+
   # In-flight prereleases: publish a beta of main while a release is still pending (changesets not yet
   # merged), and on manual dispatch. Skipped on the Version-PR-merge commit so it does not shadow the
-  # stable release.
+  # stable release, and on pushes that change no shipped code (betaVersions is skipped then).
   releaseBeta:
-    needs: version
+    needs: [version, betaVersions]
     if: >-
-      always() && !cancelled()
+      always() && !cancelled() && needs.betaVersions.result == 'success'
       && (github.event_name == 'workflow_dispatch'
           || (github.event_name == 'push' && needs.version.outputs.hasChangesets == 'true'))
     uses: bielu/bielu.GithubActions.Templates/.github/workflows/release.yml@main
     permissions:
       contents: read
       id-token: write
+    # No `suffix:` here on purpose — the override already carries the `-beta.<stamp>` part, and a
+    # suffix would take precedence over it in the build template.
     with:
-      suffix: "beta"
+      nuget-version-override: ${{ needs.betaVersions.outputs.nuget }}
       generate-schema: false
       publish-npm: false
-    secrets:
-      NUGET_APIKEY: ${{ secrets.NUGET_APIKEY }}
+      # Build only; publishNuget below pushes from this repository (see there).
+      push-nuget: false
 
   # Record-keeping for interim betas: surface each published beta build as a GitHub prerelease,
-  # using the exact `-beta.<ticks>` version the build template stamped (release.yml's nuget-version
-  # output) and the pending — not yet versioned — changesets as the release notes.
+  # using the exact `-beta.<stamp>` version that was packed (release.yml's nuget-version output,
+  # which echoes the betaVersions override) and the pending — not yet versioned — changesets as the release notes.
   tagBeta:
-    needs: releaseBeta
-    if: always() && !cancelled() && needs.releaseBeta.result == 'success'
+    needs: [releaseBeta, publishNuget]
+    if: >-
+      always() && !cancelled() && needs.releaseBeta.result == 'success'
+      && needs.publishNuget.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -175,5 +292,5 @@ jobs:
     with:
       generate-schema: false
       publish-npm: false
-    secrets:
-      NUGET_APIKEY: ${{ secrets.NUGET_APIKEY }}
+      # Build only; publishNuget below pushes from this repository (see there).
+      push-nuget: false
