@@ -1,4 +1,4 @@
-namespace Bielu.Microservices.Orchestrator.Gateway.Contracts.Models;
+﻿namespace Bielu.Microservices.Orchestrator.Gateway.Contracts.Models;
 
 /// <summary>
 /// Response returned by the gateway after a successful registration.

@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Bielu.Microservices.Orchestrator.Gateway.Contracts;
 using Microsoft.AspNetCore.Authentication;

@@ -1,4 +1,4 @@
-namespace Bielu.Microservices.Orchestrator.Gateway.Configuration;
+﻿namespace Bielu.Microservices.Orchestrator.Gateway.Configuration;
 
 /// <summary>
 /// Configuration options for the YARP gateway.

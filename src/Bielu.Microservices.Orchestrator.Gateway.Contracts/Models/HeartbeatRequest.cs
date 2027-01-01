@@ -1,4 +1,4 @@
-namespace Bielu.Microservices.Orchestrator.Gateway.Contracts.Models;
+﻿namespace Bielu.Microservices.Orchestrator.Gateway.Contracts.Models;
 
 /// <summary>
 /// Payload sent by an orchestrator instance to refresh its TTL and update resource stats.

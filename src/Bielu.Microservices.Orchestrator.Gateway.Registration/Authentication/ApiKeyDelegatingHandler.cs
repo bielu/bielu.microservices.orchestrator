@@ -1,4 +1,4 @@
-using System.Net.Http.Headers;
+﻿using System.Net.Http.Headers;
 using Bielu.Microservices.Orchestrator.Gateway.Contracts;
 
 namespace Bielu.Microservices.Orchestrator.Gateway.Registration.Authentication;
