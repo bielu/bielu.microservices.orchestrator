@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+### Minor Changes
+
+- [#9](https://github.com/bielu/bielu.microservices.orchestrator/pull/9) [`439d932`](https://github.com/bielu/bielu.microservices.orchestrator/commit/439d93211dce648e3c6478302758e4c19470fa6e) Thanks [@copilot-swe-agent](https://github.com/apps/copilot-swe-agent)! - Add a YARP-based gateway for running multiple orchestrator instances behind one endpoint. New packages: `Bielu.Microservices.Orchestrator.Gateway` (reverse proxy with API-key-protected registration, TTL expiry and least-loaded routing), `Bielu.Microservices.Orchestrator.Gateway.Registration` (`AddGatewayRegistration()` so instances register, heartbeat and deregister automatically) and `Bielu.Microservices.Orchestrator.Gateway.Contracts` (shared models).
+
+### Patch Changes
+
+- [#42](https://github.com/bielu/bielu.microservices.orchestrator/pull/42) [`0223090`](https://github.com/bielu/bielu.microservices.orchestrator/commit/0223090c29e633fd7c832de45aa02f832da777b3) Thanks [@github-actions](https://github.com/apps/github-actions)! - Update vendored containerd gRPC proto files from `v2.4.2` to `v2.4.3`.
+
+- [#44](https://github.com/bielu/bielu.microservices.orchestrator/pull/44) [`fddc9c0`](https://github.com/bielu/bielu.microservices.orchestrator/commit/fddc9c0cccf14493a505bf056302d9d047a24318) Thanks [@github-actions](https://github.com/apps/github-actions)! - Update vendored containerd gRPC proto files from `v2.4.3` to `v2.4.4`.
+
 ## 1.0.1
 
 ### Patch Changes
