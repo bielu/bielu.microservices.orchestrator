@@ -1,4 +1,4 @@
-using Bielu.Microservices.Orchestrator.Gateway.Configuration;
+﻿using Bielu.Microservices.Orchestrator.Gateway.Configuration;
 using Bielu.Microservices.Orchestrator.Gateway.Contracts.Models;
 using Bielu.Microservices.Orchestrator.Gateway.Controllers;
 using Bielu.Microservices.Orchestrator.Gateway.Extensions;
@@ -132,6 +132,22 @@ public class GatewayTests
         config.ChangeToken.HasChanged.ShouldBeFalse();
     }
 
+    [Fact]
+    public void ConfigProvider_HeartbeatRevivesExpiredInstance_RestoresDestination()
+    {
+        // Arrange — "a" expired and a reload dropped it, but cleanup has not removed it yet
+        var store = CreateStore();
+        store.Register(Instance("a", ttlSeconds: -1));
+        using var provider = new DynamicOrchestratorProxyConfigProvider(store, new GatewayOptions { ApiKey = "k" });
+        provider.GetConfig().Clusters.Single().Destinations!.ShouldNotContainKey("a");
+
+        // Act
+        store.Heartbeat("a", 10, 100, DateTimeOffset.UtcNow.AddSeconds(30)).ShouldBeTrue();
+
+        // Assert
+        provider.GetConfig().Clusters.Single().Destinations!.ShouldContainKey("a");
+    }
+
     // ---- Load balancing ----
 
     [Fact]
@@ -236,7 +252,9 @@ public class GatewayTests
     [Theory]
     [InlineData(0, 4096)]
     [InlineData(30, 0)]
-    public void AddOrchestratorGateway_NonPositiveBounds_Throws(int ttlSeconds, double maxMemoryMb)
+    [InlineData(30, double.NaN)]
+    [InlineData(30, double.PositiveInfinity)]
+    public void AddOrchestratorGateway_InvalidBounds_Throws(int ttlSeconds, double maxMemoryMb)
     {
         Should.Throw<ArgumentOutOfRangeException>(() => new ServiceCollection().AddOrchestratorGateway(o =>
         {

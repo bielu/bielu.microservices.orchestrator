@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using Bielu.Microservices.Orchestrator.Abstractions;
@@ -39,19 +39,19 @@ public sealed class OrchestratorGatewayRegistrationService(
             "Gateway registration service starting for instance {InstanceId}", _sanitizedId);
 
         var registered = false;
-        // Stays true if shutdown interrupts a registration the gateway may already have accepted
-        var registering = false;
+        // Set once a registration was attempted and never cleared: a failed request may still have
+        // been accepted by the gateway, and deregistering an unknown instance is harmless.
+        var mayBeRegistered = false;
         var retryDelay = InitialRetryDelay;
 
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                registering = !registered;
+                mayBeRegistered = true;
                 registered = registered
                     ? await TrySendHeartbeatAsync(stoppingToken)
                     : await TryRegisterAsync(stoppingToken);
-                registering = false;
 
                 if (registered)
                 {
@@ -71,7 +71,7 @@ public sealed class OrchestratorGatewayRegistrationService(
         }
         finally
         {
-            if (registered || registering)
+            if (mayBeRegistered)
                 await DeregisterAsync();
         }
     }

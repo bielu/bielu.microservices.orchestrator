@@ -1,4 +1,4 @@
-using Bielu.Microservices.Orchestrator.Extensions;
+﻿using Bielu.Microservices.Orchestrator.Extensions;
 using Bielu.Microservices.Orchestrator.Gateway.Contracts;
 using Bielu.Microservices.Orchestrator.Gateway.Registration.Configuration;
 using Bielu.Microservices.Orchestrator.Gateway.Registration.Extensions;
@@ -88,6 +88,7 @@ public class GatewayRegistrationTests
     [InlineData("has/slash")]
     [InlineData("has space")]
     [InlineData("query?x")]
+    [InlineData("..")]
     public void AddGatewayRegistration_InvalidInstanceId_Throws(string instanceId)
     {
         Should.Throw<ArgumentException>(() => AddRegistration(o =>
@@ -140,7 +141,46 @@ public class GatewayRegistrationTests
         handler.Requests.ShouldAllBe(r => r.ApiKey == "secret");
     }
 
-    private sealed class RecordingHandler(bool failFirstRegistration) : HttpMessageHandler
+    [Fact]
+    public async Task RegistrationService_StoppedAfterUncertainRegistration_Deregisters()
+    {
+        // Arrange — the gateway may have accepted the registration, but the response never arrives
+        var handler = new RecordingHandler(failFirstRegistration: false, dropRegistrationResponse: true);
+        var services = AddRegistration(ValidOptions);
+        services.AddHttpClient(GatewayRegistrationBuilderExtensions.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+
+        using var provider = services.BuildServiceProvider();
+        var service = provider.GetServices<IHostedService>().OfType<OrchestratorGatewayRegistrationService>().Single();
+
+        // Act — stop while the service waits out its 2 s retry delay
+        await service.StartAsync(CancellationToken.None);
+        await handler.Registered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        await service.StopAsync(CancellationToken.None);
+
+        // Assert
+        handler.Requests.ShouldContain(r =>
+            r.Method == HttpMethod.Delete && r.Path == "/api/gateway/register/orchestrator-1");
+    }
+
+    [Fact]
+    public void AddGatewayRegistration_HttpClient_DoesNotFollowRedirects()
+    {
+        // Arrange
+        using var provider = AddRegistration(ValidOptions).BuildServiceProvider();
+
+        // Act
+        var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>()
+            .CreateHandler(GatewayRegistrationBuilderExtensions.HttpClientName);
+        while (handler is DelegatingHandler { InnerHandler: { } inner })
+            handler = inner;
+
+        // Assert
+        handler.ShouldBeOfType<SocketsHttpHandler>().AllowAutoRedirect.ShouldBeFalse();
+    }
+
+    private sealed class RecordingHandler(bool failFirstRegistration, bool dropRegistrationResponse = false) : HttpMessageHandler
     {
         private int _registrations;
 
@@ -162,6 +202,9 @@ public class GatewayRegistrationTests
 
             RegisteredBody = await request.Content!.ReadAsStringAsync(ct);
             Registered.TrySetResult();
+            if (dropRegistrationResponse)
+                throw new HttpRequestException("Connection reset before the response arrived.");
+
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = System.Net.Http.Json.JsonContent.Create(new { ttlSeconds = 30 })
@@ -182,6 +225,10 @@ public class GatewayRegistrationTests
     [InlineData("", false)]
     [InlineData("a/b", false)]
     [InlineData("a#b", false)]
+    [InlineData("node\n", false)]
+    [InlineData(".", false)]
+    [InlineData("..", false)]
+    [InlineData("node.eu", true)]
     public void IsValidInstanceId_ValidatesUrlSafeCharacters(string? instanceId, bool expected)
     {
         GatewayConstants.IsValidInstanceId(instanceId).ShouldBe(expected);

@@ -1,4 +1,4 @@
-using Bielu.Microservices.Orchestrator.Configuration;
+﻿using Bielu.Microservices.Orchestrator.Configuration;
 using Bielu.Microservices.Orchestrator.Gateway.Contracts;
 using Bielu.Microservices.Orchestrator.Gateway.Registration.Authentication;
 using Bielu.Microservices.Orchestrator.Gateway.Registration.Configuration;
@@ -43,6 +43,8 @@ public static class GatewayRegistrationBuilderExtensions
         {
             client.BaseAddress = new Uri(options.GatewayUrl.TrimEnd('/') + "/");
         })
+        // Redirects would forward the custom API key header to whatever origin the response names
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
         .AddHttpMessageHandler<ApiKeyDelegatingHandler>();
 
         builder.Services.AddHostedService<OrchestratorGatewayRegistrationService>();
@@ -63,7 +65,7 @@ public static class GatewayRegistrationBuilderExtensions
 
         if (!GatewayConstants.IsValidInstanceId(options.InstanceId))
             throw new ArgumentException(
-                $"InstanceId must be 1-{GatewayConstants.MaxInstanceIdLength} characters of letters, digits, '-', '_' or '.'.",
+                $"InstanceId must be 1-{GatewayConstants.MaxInstanceIdLength} characters of letters, digits, '-', '_' or '.', and not '.' or '..'.",
                 "configure");
 
         if (options.HeartbeatInterval <= TimeSpan.Zero)

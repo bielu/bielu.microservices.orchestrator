@@ -1,4 +1,4 @@
-using Bielu.Microservices.Orchestrator.Gateway.Authentication;
+﻿using Bielu.Microservices.Orchestrator.Gateway.Authentication;
 using Bielu.Microservices.Orchestrator.Gateway.Configuration;
 using Bielu.Microservices.Orchestrator.Gateway.Contracts;
 using Bielu.Microservices.Orchestrator.Gateway.Contracts.Models;
@@ -21,7 +21,7 @@ public class GatewayRegistrationController(
 {
     private static readonly object InvalidInstanceIdError = new
     {
-        Error = $"InstanceId must be 1-{GatewayConstants.MaxInstanceIdLength} characters of letters, digits, '-', '_' or '.'."
+        Error = $"InstanceId must be 1-{GatewayConstants.MaxInstanceIdLength} characters of letters, digits, '-', '_' or '.', and not '.' or '..'."
     };
 
     /// <summary>

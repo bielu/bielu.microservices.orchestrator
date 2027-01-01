@@ -1,4 +1,4 @@
-namespace Bielu.Microservices.Orchestrator.Gateway.Registration.Configuration;
+﻿namespace Bielu.Microservices.Orchestrator.Gateway.Registration.Configuration;
 
 /// <summary>
 /// Configuration options for the gateway registration client.
@@ -7,6 +7,7 @@ public sealed class GatewayRegistrationOptions
 {
     /// <summary>
     /// Base URL of the gateway (e.g. "http://gateway:8080").
+    /// Must be the final URL: redirects are not followed, so the API key never reaches another origin.
     /// </summary>
     public string GatewayUrl { get; set; } = string.Empty;
 

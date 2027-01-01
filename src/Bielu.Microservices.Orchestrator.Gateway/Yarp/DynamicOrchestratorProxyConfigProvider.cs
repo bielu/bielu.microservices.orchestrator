@@ -1,4 +1,4 @@
-using Bielu.Microservices.Orchestrator.Gateway.Configuration;
+﻿using Bielu.Microservices.Orchestrator.Gateway.Configuration;
 using Bielu.Microservices.Orchestrator.Gateway.Services;
 using Microsoft.Extensions.Primitives;
 using Yarp.ReverseProxy.Configuration;
@@ -12,7 +12,8 @@ namespace Bielu.Microservices.Orchestrator.Gateway.Yarp;
 /// <remarks>
 /// Only the destination set lives in the YARP config. Per-instance load stats change on
 /// every heartbeat and are read straight from the store by
-/// <see cref="LeastLoadedOrchestratorPolicy"/>, so heartbeats never trigger a config reload.
+/// <see cref="LeastLoadedOrchestratorPolicy"/>, so heartbeats do not trigger a config reload
+/// unless they revive an expired instance.
 /// </remarks>
 public sealed class DynamicOrchestratorProxyConfigProvider : IProxyConfigProvider, IDisposable
 {

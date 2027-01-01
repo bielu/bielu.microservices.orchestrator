@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Bielu.Microservices.Orchestrator.Utilities;
 using Microsoft.Extensions.Logging;
 
@@ -40,7 +40,7 @@ public sealed class OrchestratorRegistrationStore(ILogger<OrchestratorRegistrati
     /// <summary>
     /// Raised when instances are added, removed, or re-registered.
     /// Subscribers (e.g. the YARP config provider) use this to reload proxy configuration.
-    /// Heartbeats do not raise it; read live stats via <see cref="TryGet"/>.
+    /// Heartbeats only raise it when they revive an expired instance; read live stats via <see cref="TryGet"/>.
     /// </summary>
     public event Action? OnChange;
 
@@ -52,10 +52,15 @@ public sealed class OrchestratorRegistrationStore(ILogger<OrchestratorRegistrati
     {
         ArgumentNullException.ThrowIfNull(instance);
 
-        var isNew = true;
+        // AddOrUpdate may retry; the last factory it runs is the one whose write succeeded
+        var isNew = false;
         _instances.AddOrUpdate(
             instance.InstanceId,
-            instance,
+            _ =>
+            {
+                isNew = true;
+                return instance;
+            },
             (_, _) =>
             {
                 isNew = false;
@@ -90,8 +95,15 @@ public sealed class OrchestratorRegistrationStore(ILogger<OrchestratorRegistrati
                 ExpiresAt = expiresAt
             };
 
-            if (_instances.TryUpdate(instanceId, updated, current))
-                return true;
+            if (!_instances.TryUpdate(instanceId, updated, current))
+                continue;
+
+            // A config reload may have dropped the instance while it was expired. Checked after the
+            // update so that a reload which saw the expired snapshot is always followed by another.
+            if (current.ExpiresAt <= DateTimeOffset.UtcNow)
+                OnChange?.Invoke();
+
+            return true;
         }
 
         return false;

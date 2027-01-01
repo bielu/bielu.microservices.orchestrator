@@ -358,7 +358,8 @@ builder.Services.AddMicroservicesOrchestrator(orchestrator => orchestrator
 ```
 
 The instance retries registration with backoff until the gateway is reachable, re-registers if a
-heartbeat fails (for example after a gateway restart), and deregisters on shutdown.
+heartbeat fails (for example after a gateway restart), and deregisters on shutdown. Redirects are not
+followed, so the API key never reaches another origin: set `GatewayUrl` to the gateway's final URL.
 
 | Endpoint | Purpose |
 |---|---|

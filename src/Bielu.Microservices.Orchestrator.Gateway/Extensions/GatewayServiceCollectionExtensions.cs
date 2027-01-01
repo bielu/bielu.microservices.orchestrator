@@ -1,4 +1,4 @@
-using Bielu.Microservices.Orchestrator.Gateway.Authentication;
+﻿using Bielu.Microservices.Orchestrator.Gateway.Authentication;
 using Bielu.Microservices.Orchestrator.Gateway.Configuration;
 using Bielu.Microservices.Orchestrator.Gateway.Services;
 using Bielu.Microservices.Orchestrator.Gateway.Yarp;
@@ -76,8 +76,8 @@ public static class GatewayServiceCollectionExtensions
         if (options.InstanceTtlSeconds <= 0)
             throw new ArgumentOutOfRangeException("configure", "InstanceTtlSeconds must be greater than 0.");
 
-        if (options.MaxMemoryMbForScoring <= 0)
-            throw new ArgumentOutOfRangeException("configure", "MaxMemoryMbForScoring must be greater than 0.");
+        if (!double.IsFinite(options.MaxMemoryMbForScoring) || options.MaxMemoryMbForScoring <= 0)
+            throw new ArgumentOutOfRangeException("configure", "MaxMemoryMbForScoring must be a finite number greater than 0.");
 
         if (string.IsNullOrWhiteSpace(options.RoutePattern))
             throw new ArgumentException("RoutePattern must be configured for gateway routing.", "configure");
